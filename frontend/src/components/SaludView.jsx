@@ -75,6 +75,17 @@ export function SaludView({ areaTheme, onEditCover, onBack, onOpenNote, onNewNot
     load()
   }, [load])
 
+  useEffect(() => {
+    const onBack = (e) => {
+      if (subView) {
+        e.preventDefault()
+        setSubView(null)
+      }
+    }
+    window.addEventListener('hq-go-back', onBack)
+    return () => window.removeEventListener('hq-go-back', onBack)
+  }, [subView])
+
   const handleToggleWorkout = async (dateStr) => {
     const res = await fetch('/api/salud/workout/toggle', {
       method: 'POST',

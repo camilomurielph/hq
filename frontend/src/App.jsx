@@ -55,7 +55,16 @@ function formatClock(d = new Date()) {
 }
 
 export default function App() {
-  const [tab, setTab] = useState('inicio')
+  const [tab, setTabState] = useState('inicio')
+  const tabHistoryRef = useRef([])
+  const setTab = useCallback((nextTab) => {
+    setTabState((prev) => {
+      if (prev !== nextTab) {
+        tabHistoryRef.current = [...tabHistoryRef.current.slice(-19), prev]
+      }
+      return nextTab
+    })
+  }, [])
   const [selectedArea, setSelectedArea] = useState(null)
   const [areaDetail, setAreaDetail] = useState(null)
 
@@ -537,6 +546,24 @@ export default function App() {
       }
 
       if (isTyping || hasModal) return
+
+      // Backspace -> Ir hacia atrás (subvista -> historial -> Inicio)
+      if (e.key === 'Backspace') {
+        e.preventDefault()
+        const backEvent = new CustomEvent('hq-go-back', { cancelable: true })
+        window.dispatchEvent(backEvent)
+        if (backEvent.defaultPrevented) return
+
+        if (tab === 'area_detail') {
+          setTabState('areas')
+        } else if (tabHistoryRef.current.length > 0) {
+          const prev = tabHistoryRef.current.pop()
+          setTabState(prev || 'inicio')
+        } else if (tab !== 'inicio') {
+          setTabState('inicio')
+        }
+        return
+      }
 
       // Shift + ArrowLeft / ArrowRight -> Navegar entre menús del dock
       if (e.shiftKey && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
@@ -1894,6 +1921,7 @@ export default function App() {
               {[
                 ['← / → / ↑ / ↓', 'Moverse entre tarjetas y elementos en cualquier menú'],
                 ['Enter', 'Abrir el elemento o Área seleccionada'],
+                ['Retroceso (⌫)', 'Volver atrás / salir de subvista'],
                 ['Shift + ← / →', 'Cambiar entre menús del dock'],
                 ['1 – 7', 'Ir directo a Inicio, Tareas, Proyectos, Áreas, Notas, La IA o Decidir'],
                 ['Ctrl + S', 'Sincronizar con GitHub (Sync Git)'],

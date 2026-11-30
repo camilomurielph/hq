@@ -49,6 +49,17 @@ export function LecturasSection({ areaTheme, onEditCover, onBack, onOpenNote, on
     loadCollections()
   }, [loadCollections])
 
+  useEffect(() => {
+    const onBack = (e) => {
+      if (selectedCol) {
+        e.preventDefault()
+        setSelectedCol(null)
+      }
+    }
+    window.addEventListener('hq-go-back', onBack)
+    return () => window.removeEventListener('hq-go-back', onBack)
+  }, [selectedCol])
+
   const handleCreateCollection = async (e) => {
     e.preventDefault()
     if (!title.trim()) return

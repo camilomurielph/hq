@@ -844,6 +844,108 @@ def get_folders() -> dict[str, Any]:
     }
 
 
+IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg"}
+
+
+@app.get("/api/media")
+def list_media() -> dict[str, Any]:
+    # 1. Collect all referenced image names / URLs
+    areas_meta = load_areas_meta()
+    used_by: dict[str, list[str]] = {}
+
+    def _mark_used(ref: str, source: str) -> None:
+        if not ref:
+            return
+        name = Path(ref.split("?")[0]).name.lower()
+        used_by.setdefault(name, [])
+        if source not in used_by[name]:
+            used_by[name].append(source)
+
+    for area_name, meta in areas_meta.items():
+        if meta.get("cover_url"):
+            _mark_used(meta["cover_url"], f"Portada: {area_name}")
+
+    # Scan all .md files for image references (cover_url, ![[...]], ![...](...), <img src=...>)
+    md_contents: list[tuple[str, str]] = []
+    for root, dirs, files in os.walk(VAULT_DIR):
+        dirs[:] = [d for d in dirs if d not in IGNORED_DIRS]
+        for fname in files:
+            if fname.lower().endswith(".md"):
+                p = Path(root) / fname
+                rel = p.relative_to(VAULT_DIR).as_posix()
+                try:
+                    txt = p.read_text(encoding="utf-8", errors="ignore")
+                    md_contents.append((rel, txt))
+                except Exception:
+                    pass
+
+    # Build list of all image files in VAULT_DIR (excluding .git, .obsidian, .trash)
+    media_items = []
+    scan_ignored = {".git", ".obsidian", ".trash", "node_modules", "__pycache__"}
+    for root, dirs, files in os.walk(VAULT_DIR):
+        dirs[:] = [d for d in dirs if d not in scan_ignored]
+        for fname in files:
+            p = Path(root) / fname
+            if p.suffix.lower() not in IMAGE_EXTS:
+                continue
+            rel = p.relative_to(VAULT_DIR).as_posix()
+            fname_low = fname.lower()
+            sources = list(used_by.get(fname_low, []))
+
+            for md_rel, md_txt in md_contents:
+                if fname_low in md_txt.lower():
+                    if md_rel not in sources:
+                        sources.append(md_rel)
+
+            stat = p.stat()
+            if rel.startswith(".hq/covers/"):
+                url = f"/api/covers/{fname}"
+            else:
+                url = f"/api/media/raw/{rel}"
+
+            media_items.append(
+                {
+                    "name": fname,
+                    "path": rel,
+                    "url": url,
+                    "size_bytes": stat.st_size,
+                    "used": len(sources) > 0,
+                    "used_in": sources[:6],
+                }
+            )
+
+    media_items.sort(key=lambda x: (x["used"], x["name"].lower()))
+    return {
+        "items": media_items,
+        "total_count": len(media_items),
+        "unused_count": sum(1 for m in media_items if not m["used"]),
+        "total_size_bytes": sum(m["size_bytes"] for m in media_items),
+    }
+
+
+@app.get("/api/media/raw/{media_path:path}")
+def get_raw_media(media_path: str):
+    target = safe_vault_path(media_path)
+    if not target.exists() or not target.is_file() or target.suffix.lower() not in IMAGE_EXTS:
+        raise HTTPException(status_code=404, detail="Imagen no encontrada")
+    return FileResponse(
+        str(target),
+        headers={"Cache-Control": "public, max-age=31536000, immutable"},
+    )
+
+
+@app.delete("/api/media/{media_path:path}")
+def delete_media(media_path: str) -> dict[str, Any]:
+    target = safe_vault_path(media_path)
+    if not target.exists() or not target.is_file() or target.suffix.lower() not in IMAGE_EXTS:
+        raise HTTPException(status_code=404, detail="Imagen no encontrada")
+    rel = target.relative_to(VAULT_DIR).as_posix()
+    target.unlink()
+    log_activity("Usuario", "Hecho", "Medios", f"Imagen eliminada: {rel}")
+    trigger_auto_sync(f"elimina imagen {rel}")
+    return {"status": "ok", "path": rel}
+
+
 @app.get("/api/tasks")
 def get_tasks() -> dict[str, Any]:
     index = scan_vault()

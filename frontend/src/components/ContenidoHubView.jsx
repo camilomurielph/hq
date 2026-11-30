@@ -67,6 +67,17 @@ export function ContenidoHubView({ areaTheme, onEditCover, onOpenNote, onNewNote
     load()
   }, [load])
 
+  useEffect(() => {
+    const onBack = (e) => {
+      if (subView) {
+        e.preventDefault()
+        setSubView(null)
+      }
+    }
+    window.addEventListener('hq-go-back', onBack)
+    return () => window.removeEventListener('hq-go-back', onBack)
+  }, [subView])
+
   const handleCreateVideo = async (e) => {
     e.preventDefault()
     if (!videoTitle.trim()) return

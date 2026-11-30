@@ -1,5 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react'
-import { FilePlus2, FileText, Folder, FolderOpen, GripVertical, Search } from 'lucide-react'
+import { FilePlus2, FileText, Folder, FolderOpen, GripVertical, Image, Search, Trash2 } from 'lucide-react'
+
+function formatBytes(bytes) {
+  if (!bytes) return '0 KB'
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
 
 export function FoldersView({ onOpenNote, onNewNoteInFolder, onRefreshVault }) {
   const [folders, setFolders] = useState([])
@@ -8,17 +14,44 @@ export function FoldersView({ onOpenNote, onNewNoteInFolder, onRefreshVault }) {
   const [dragNote, setDragNote] = useState(null)
   const [dropTarget, setDropTarget] = useState(null)
 
+  const [mediaData, setMediaData] = useState({ items: [], total_count: 0, unused_count: 0, total_size_bytes: 0 })
+  const [mediaFilter, setMediaFilter] = useState('Todas') // 'Todas' | 'Sin usar'
+  const [confirmPurge, setConfirmPurge] = useState(false)
+
   const load = useCallback(async () => {
-    const res = await fetch('/api/folders')
-    if (res.ok) {
-      const data = await res.json()
+    const [fRes, mRes] = await Promise.all([fetch('/api/folders'), fetch('/api/media')])
+    if (fRes.ok) {
+      const data = await fRes.json()
       const list = data.folders || []
       setFolders(list)
       if (list.length > 0 && !list.some((f) => f.path === selectedPath)) {
         setSelectedPath(list[0].path)
       }
     }
+    if (mRes.ok) {
+      setMediaData(await mRes.json())
+    }
   }, [selectedPath])
+
+  const handleDeleteMedia = async (mediaPath) => {
+    const encoded = mediaPath.split('/').map(encodeURIComponent).join('/')
+    const res = await fetch(`/api/media/${encoded}`, { method: 'DELETE' })
+    if (res.ok) {
+      await load()
+      onRefreshVault?.()
+    }
+  }
+
+  const handleDeleteAllUnused = async () => {
+    const unused = mediaData.items.filter((m) => !m.used)
+    for (const item of unused) {
+      const encoded = item.path.split('/').map(encodeURIComponent).join('/')
+      await fetch(`/api/media/${encoded}`, { method: 'DELETE' })
+    }
+    setConfirmPurge(false)
+    await load()
+    onRefreshVault?.()
+  }
 
   useEffect(() => {
     load()
@@ -217,6 +250,129 @@ export function FoldersView({ onOpenNote, onNewNoteInFolder, onRefreshVault }) {
             </div>
           )}
         </div>
+      </div>
+
+      {/* Bottom Section: Medios e Imágenes */}
+      <div className="rounded-3xl border border-white/[0.08] bg-white/[0.03] p-4 sm:p-6 backdrop-blur-xl space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.06] pb-4">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#f2b880]/15 text-[#f2b880]">
+              <Image className="h-4 w-4" />
+            </div>
+            <div>
+              <h2 className="text-lg font-bold text-white">Medios e Imágenes</h2>
+              <p className="text-xs text-zinc-400">
+                {mediaData.total_count} archivos ({formatBytes(mediaData.total_size_bytes)}) ·{' '}
+                <span className={mediaData.unused_count > 0 ? 'text-[#f2b880] font-semibold' : 'text-emerald-400'}>
+                  {mediaData.unused_count} sin usar
+                </span>
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {['Todas', 'Sin usar'].map((f) => (
+              <button
+                key={f}
+                onClick={() => setMediaFilter(f)}
+                className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
+                  mediaFilter === f
+                    ? 'bg-[#f2b880] text-zinc-950'
+                    : 'border border-white/10 bg-white/5 text-zinc-300 hover:bg-white/10'
+                }`}
+              >
+                {f}
+              </button>
+            ))}
+
+            {mediaData.unused_count > 0 && (
+              confirmPurge ? (
+                <div className="flex items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-2.5 py-1">
+                  <span className="text-xs text-rose-200">¿Borrar {mediaData.unused_count}?</span>
+                  <button
+                    onClick={() => setConfirmPurge(false)}
+                    className="rounded-lg px-2 py-0.5 text-xs text-zinc-300 hover:bg-white/10 cursor-pointer"
+                  >
+                    No
+                  </button>
+                  <button
+                    onClick={handleDeleteAllUnused}
+                    className="rounded-lg bg-rose-500 px-2.5 py-0.5 text-xs font-semibold text-white hover:bg-rose-400 cursor-pointer"
+                  >
+                    Sí, limpiar
+                  </button>
+                </div>
+              ) : (
+                <button
+                  onClick={() => setConfirmPurge(true)}
+                  className="flex items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/15 px-3 py-1.5 text-xs font-semibold text-rose-300 hover:bg-rose-500/25 cursor-pointer"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Limpiar sin usar ({mediaData.unused_count})
+                </button>
+              )
+            )}
+          </div>
+        </div>
+
+        {(() => {
+          const items = mediaData.items.filter((m) => (mediaFilter === 'Sin usar' ? !m.used : true))
+          if (items.length === 0) {
+            return (
+              <div className="rounded-2xl border border-dashed border-white/10 p-8 text-center text-xs text-zinc-500">
+                {mediaFilter === 'Sin usar'
+                  ? '¡Todas tus imágenes están en uso!'
+                  : 'No hay imágenes guardadas en myVault.'}
+              </div>
+            )
+          }
+          return (
+            <div className="grid gap-3 grid-cols-2 sm:grid-cols-3 lg:grid-cols-5">
+              {items.map((m) => (
+                <div
+                  key={m.path}
+                  className="group overflow-hidden rounded-2xl border border-white/[0.08] bg-black/30 flex flex-col justify-between"
+                >
+                  <div className="relative h-28 bg-black/50">
+                    <img
+                      src={m.url}
+                      alt={m.name}
+                      loading="lazy"
+                      className="h-full w-full object-cover"
+                    />
+                    <span
+                      className={`absolute left-2 top-2 rounded-full px-2 py-0.5 text-[10px] font-semibold backdrop-blur-md ${
+                        m.used
+                          ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-400/30'
+                          : 'bg-amber-500/30 text-amber-200 border border-amber-400/40'
+                      }`}
+                    >
+                      {m.used ? 'En uso' : 'Sin usar'}
+                    </span>
+                    <button
+                      onClick={() => handleDeleteMedia(m.path)}
+                      title="Eliminar imagen"
+                      className="absolute right-2 top-2 rounded-lg bg-black/70 p-1.5 text-zinc-300 hover:bg-rose-500 hover:text-white transition-colors cursor-pointer"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                  <div className="p-2.5 space-y-1">
+                    <div className="truncate text-xs font-medium text-white" title={m.path}>
+                      {m.name}
+                    </div>
+                    <div className="flex items-center justify-between text-[10px] text-zinc-400">
+                      <span>{formatBytes(m.size_bytes)}</span>
+                      <span className="truncate max-w-[90px]" title={m.used_in.join(', ')}>
+                        {m.used ? m.used_in[0] : 'Huérfana'}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )
+        })()}
       </div>
     </div>
   )
