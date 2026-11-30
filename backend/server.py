@@ -1903,6 +1903,130 @@ def api_toggle_workout(payload: WorkoutTogglePayload) -> dict[str, Any]:
     return {"status": "ok", "trained": trained}
 
 
+# ================= CONTENIDO HUB (EN PROCESO, YOUTUBE, SHORTS) =================
+
+VIDEOS_FILE = HQ_META_DIR / "videos.json"
+CONTENIDO_SUBFOLDERS = ["En proceso", "YouTube", "Shorts"]
+VIDEO_STAGES = ["Idea", "Guion", "A-Roll", "B-Roll", "Edición", "Publicado"]
+
+
+def _load_videos() -> list[dict[str, Any]]:
+    if not VIDEOS_FILE.exists():
+        return []
+    try:
+        data = json.loads(VIDEOS_FILE.read_text(encoding="utf-8"))
+        return data.get("videos", [])
+    except Exception:
+        return []
+
+
+def _save_videos(videos: list[dict[str, Any]]) -> None:
+    HQ_META_DIR.mkdir(parents=True, exist_ok=True)
+    VIDEOS_FILE.write_text(
+        json.dumps({"videos": videos}, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+
+
+class VideoCreatePayload(BaseModel):
+    title: str
+    tipo: str = "YouTube"
+
+
+class VideoStageTogglePayload(BaseModel):
+    stage: str
+
+
+@app.get("/api/contenido")
+def api_get_contenido() -> dict[str, Any]:
+    contenido_dir = VAULT_DIR / "Contenido"
+    folders_data = {}
+    for sub in CONTENIDO_SUBFOLDERS:
+        sub_dir = contenido_dir / sub
+        sub_dir.mkdir(parents=True, exist_ok=True)
+        notes = []
+        for p in sorted(sub_dir.glob("*.md"), key=lambda x: x.stat().st_mtime, reverse=True):
+            raw = p.read_text(encoding="utf-8", errors="replace")
+            _, body = split_frontmatter(raw)
+            notes.append(
+                {
+                    "title": p.stem,
+                    "path": p.relative_to(VAULT_DIR).as_posix(),
+                    "excerpt": extract_excerpt(body),
+                    "word_count": len(body.split()),
+                }
+            )
+        folders_data[sub] = notes
+
+    videos = _load_videos()
+    enriched = []
+    pct_sum = 0
+    for v in videos:
+        stages = v.get("stages", {})
+        done_count = sum(1 for s in VIDEO_STAGES if stages.get(s))
+        pct = round((done_count / len(VIDEO_STAGES)) * 100)
+        pct_sum += pct
+        enriched.append({**v, "done_count": done_count, "percentage": pct})
+
+    overall_pct = round(pct_sum / len(enriched)) if enriched else 0
+
+    return {
+        "folders": folders_data,
+        "stages": VIDEO_STAGES,
+        "videos": enriched,
+        "overall_percentage": overall_pct,
+    }
+
+
+@app.post("/api/contenido/videos")
+def api_create_video(payload: VideoCreatePayload) -> dict[str, Any]:
+    title = payload.title.strip()
+    if not title:
+        raise HTTPException(status_code=400, detail="El título no puede estar vacío")
+    videos = _load_videos()
+    new_video = {
+        "id": f"vid_{secrets.token_hex(4)}",
+        "title": title,
+        "tipo": payload.tipo,
+        "created_at": datetime.now().isoformat(timespec="seconds"),
+        "stages": {s: False for s in VIDEO_STAGES},
+    }
+    videos.insert(0, new_video)
+    _save_videos(videos)
+    log_activity("Usuario", "Hecho", "Contenido", f"Nuevo video en proceso: {title}")
+    trigger_auto_sync(f"nuevo video {title}")
+    return {"status": "ok", "video": new_video}
+
+
+@app.post("/api/contenido/videos/{video_id}/toggle")
+def api_toggle_video_stage(video_id: str, payload: VideoStageTogglePayload) -> dict[str, Any]:
+    if payload.stage not in VIDEO_STAGES:
+        raise HTTPException(status_code=400, detail="Etapa inválida")
+    videos = _load_videos()
+    found = False
+    for v in videos:
+        if v.get("id") == video_id:
+            stages = v.setdefault("stages", {s: False for s in VIDEO_STAGES})
+            stages[payload.stage] = not bool(stages.get(payload.stage))
+            found = True
+            break
+    if not found:
+        raise HTTPException(status_code=404, detail="Video no encontrado")
+    _save_videos(videos)
+    trigger_auto_sync(f"etapa {payload.stage} en video")
+    return {"status": "ok"}
+
+
+@app.delete("/api/contenido/videos/{video_id}")
+def api_delete_video(video_id: str) -> dict[str, Any]:
+    videos = _load_videos()
+    next_videos = [v for v in videos if v.get("id") != video_id]
+    _save_videos(next_videos)
+    log_activity("Usuario", "Hecho", "Contenido", "Video eliminado de En proceso")
+    trigger_auto_sync("elimina video en proceso")
+    return {"status": "ok"}
+
+
 @app.get("/api/activity")
 def get_activity(limit: int = Query(default=60, le=200)) -> dict[str, Any]:
     items = read_activity(limit=limit)

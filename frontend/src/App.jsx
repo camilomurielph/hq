@@ -10,6 +10,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Circle,
+  Clapperboard,
   FilePlus2,
   FolderKanban,
   FolderTree,
@@ -30,6 +31,7 @@ import {
   Terminal,
 } from 'lucide-react'
 import { AreaArtwork } from './components/AreaArtwork'
+import { ContenidoHubView } from './components/ContenidoHubView'
 import { LecturasSection, SeriesSection } from './components/ContenidoView'
 import { CoverAdjustModal } from './components/CoverAdjustModal'
 import { FoldersView } from './components/FoldersView'
@@ -468,6 +470,7 @@ export default function App() {
     if (tab === 'inicio') return 'Inicio'
     if (tab === 'tareas') return 'Tareas diarias'
     if (tab === 'proyectos') return 'Proyectos'
+    if (tab === 'contenido') return 'Contenido'
     if (tab === 'areas') return 'Áreas'
     if (tab === 'area_detail') return `Áreas / ${selectedArea || ''}`
     if (tab === 'notas') return 'Explorador de Notas'
@@ -485,7 +488,7 @@ export default function App() {
 
   // Global keyboard shortcuts
   useEffect(() => {
-    const DOCK_ORDER = ['inicio', 'tareas', 'proyectos', 'areas', 'notas', 'ia', 'decidir', 'carpetas']
+    const DOCK_ORDER = ['inicio', 'tareas', 'proyectos', 'contenido', 'areas', 'notas', 'ia', 'decidir', 'carpetas']
 
     const onKeyDown = (e) => {
       const tag = (e.target?.tagName || '').toLowerCase()
@@ -1606,6 +1609,14 @@ export default function App() {
             </div>
           </div>
         )}
+        {/* ================= CONTENIDO ================= */}
+        {tab === 'contenido' && (
+          <ContenidoHubView
+            onOpenNote={(p) => setOpenNotePath(p)}
+            onNewNoteInFolder={(folder) => openNewNoteIn(folder)}
+          />
+        )}
+
         {/* ================= CARPETAS ================= */}
         {tab === 'carpetas' && (
           <FoldersView
@@ -1623,6 +1634,7 @@ export default function App() {
             { id: 'inicio', label: 'Inicio', icon: Home },
             { id: 'tareas', label: 'Tareas', icon: ListTodo, badge: pendingTasksCount },
             { id: 'proyectos', label: 'Proyectos', icon: Layers },
+            { id: 'contenido', label: 'Contenido', icon: Clapperboard },
             { id: 'areas', label: 'Áreas', icon: LayoutGrid },
             { id: 'notas', label: 'Notas', icon: BookOpen },
             { id: 'ia', label: 'La IA', icon: Activity },
