@@ -230,6 +230,10 @@ export default function App() {
   }
 
   const openArea = async (areaName) => {
+    if (areaName === 'Contenido') {
+      setTab('contenido')
+      return
+    }
     setSelectedArea(areaName)
     setTab('area_detail')
     try {
@@ -1610,12 +1614,17 @@ export default function App() {
           </div>
         )}
         {/* ================= CONTENIDO ================= */}
-        {tab === 'contenido' && (
-          <ContenidoHubView
-            onOpenNote={(p) => setOpenNotePath(p)}
-            onNewNoteInFolder={(folder) => openNewNoteIn(folder)}
-          />
-        )}
+        {tab === 'contenido' && (() => {
+          const contTheme = areas.find((a) => a.name === 'Contenido') || { image_style: 'koi' }
+          return (
+            <ContenidoHubView
+              areaTheme={contTheme}
+              onEditCover={() => setCoverModalArea({ name: 'Contenido', ...contTheme })}
+              onOpenNote={(p) => setOpenNotePath(p)}
+              onNewNoteInFolder={(folder) => openNewNoteIn(folder)}
+            />
+          )
+        })()}
 
         {/* ================= CARPETAS ================= */}
         {tab === 'carpetas' && (

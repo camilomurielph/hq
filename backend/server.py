@@ -355,6 +355,12 @@ def resolve_link_path(
 
 
 AREA_THEMES = {
+    "Contenido": {
+        "subtitle": "Creación de contenido, guiones de YouTube, Shorts y videos en proceso.",
+        "accent": "amber",
+        "gradient": "from-emerald-950/90 via-teal-900/60 to-slate-950/95",
+        "image_style": "koi",
+    },
     "Proyectos": {
         "subtitle": "Proyectos activos, lanzamientos y desarrollo de software.",
         "accent": "emerald",
